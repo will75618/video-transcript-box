@@ -34,32 +34,18 @@ PROVIDERS = {
     },
 }
 
-SUMMARIZE_PROMPT = """你是视频逐字稿的整理助手。下面是视频的逐字稿，每句前有 [时间戳]（如 [00:00:05]），专名已校正过，个别可能仍有错别字。
+SUMMARIZE_PROMPT = """下面是一段视频的逐字稿，每句话前面都带了一个时间，比如 [02:07] 就是视频 2 分 07 秒的位置。这是语音识别出来的，所以可能有些错别字。
 
-请整理成一份「知识卡片」，用 Markdown 输出。以下格式是硬性要求，必须逐条遵守，缺一不可：
+帮我把它整理成一份干净好读的笔记，直接照着做就行：
 
-# 视频标题
-> 一句话概括这个视频讲了什么
+- 开头写上视频标题，下面用一句话说说这个视频讲的是啥。
+- 正文按意思分成几段，一段一段写。每段开头，先写一个 [时间]，表示这段内容在视频的哪个位置，方便回头跳过去看；然后写一句能代表这段意思的话，接着把这段话的内容原样顺下来。
+- 不用起小标题，也不用列条目，就像平常说话一样写下来就行。
 
-## （这里必须写一个你根据本段内容自己拟的简短小标题，禁止用"段落小标题""正文"这类占位词）
-> [本段开始的 HH:MM:SS 时间戳] 一句话总结本段要讲什么
-
-- 本段具体内容，写全写细，保留关键细节、数据和例子
-
-## （下一个自拟小标题）
-> [本段开始的 HH:MM:SS 时间戳] 一句话总结本段要讲什么
-
-- 本段具体内容……
-
-（视频有几个内容板块就写几个 ## 段，每段都按上面格式：自拟小标题 + 带时间戳的总结句 + 具体内容）
-
-硬性要求：
-1. 忠实原意，不编造视频里没有的内容
-2. 内容详实，不要精简，按内容板块分段
-3. 每个 ## 小标题必须是你自己根据内容拟的、有实际含义的短标题，严禁使用"段落小标题"之类的占位词
-4. 每个小标题正下方，必须有一行「> 引用块」，开头必须带时间戳，再写一句本段总结。时间戳必须严格保持逐字稿里 [HH:MM:SS] 的六位格式（如 [00:02:07]），严禁写成 [13:04]、[15:05] 这种缺秒或缺前导零的写法；也不要把"嗯""啊"这类语气词带进总结句
-5. 专名保持正确写法（DeepSeek、Antigravity、Gemini、Codex、Claude、OpenAI、Sora、Seedance 等）；仍听不准的英文宁可标注为"某英文工具名"，不要保留乱码
-6. 直接输出纯 Markdown 正文，不要用 ``` 代码块包裹，不要加"以下是整理结果"这类说明
+整理的时候注意：
+- 别把内容删短了，也别自己重写，就是把它捋顺。把"嗯""啊""那个"这种口水话去掉，把重复的、断开的句子并顺，明显的错别字改过来。
+- 里面提到的英文名，尽量写成正确的写法，比如 DeepSeek、Claude、OpenAI、Gemini、Sora、ComfyUI 这些。实在听不准的英文，就写"某个英文工具"，别留着乱码。
+- 直接输出 Markdown 正文就行，不用加"下面是整理结果"这种话，也不用代码块框起来。
 
 视频标题：__TITLE__
 时长：__DURATION__
@@ -78,6 +64,17 @@ def _get_key(provider: str) -> str:
     return key
 
 
+
+def _to_mmss(ts: str) -> str:
+    """把 HH:MM:SS 转成 MM:SS（不足 1 小时就丢小时位），用于喂给模型的时间戳。"""
+    parts = ts.split(":")
+    if len(parts) == 3:
+        h, m, s = parts
+        if h == "00":
+            return f"{m}:{s}"
+        return f"{h}:{m}:{s}"
+    return ts
+
 def _build_messages(json_path: str, prompt_template: str) -> list[dict]:
     data = json.loads(open(json_path, encoding="utf-8").read())
     title = data.get("title", "")
@@ -85,7 +82,7 @@ def _build_messages(json_path: str, prompt_template: str) -> list[dict]:
     segs = data.get("segments", [])
     lines = []
     for s in segs:
-        t = s.get("start", "")
+        t = _to_mmss(s.get("start", ""))
         txt = s.get("text", "").strip()
         if txt:
             lines.append(f"[{t}] {txt}" if t else txt)
@@ -105,7 +102,7 @@ def summarize(
     provider: str = "zhipu",
     model: str | None = None,
     temperature: float = 0.3,
-    max_tokens: int = 4000,
+    max_tokens: int = 2000,
 ) -> str:
     """把 json 逐字稿交给模型，返回知识卡片 markdown 文本。"""
     cfg = PROVIDERS[provider]
