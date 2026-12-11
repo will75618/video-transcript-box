@@ -1,0 +1,24 @@
+# 收藏级视频转录工具盒子 — 运行依赖
+#
+# 注意 torch：PyPI 上的 torch 默认是 CUDA 版（2GB+）。
+# 本项目纯 CPU 跑，必须用 CPU 版，装法二选一：
+#
+#   从官方 CPU 源装（境外，需能直连）：
+#     pip install torch==2.11.0 torchaudio==2.11.0 \
+#         --index-url https://download.pytorch.org/whl/cpu
+#
+#   从阿里云镜像装（国内，实测快 600 倍）：
+#     pip install torch==2.11.0 torchaudio==2.11.0 -f https://mirrors.aliyun.com/pytorch-wheels/cpu/
+#
+# 版本必须成对锁死：torchaudio 2.11 硬性要求 torch==2.11.0，
+# 不锁版本 pip 会往回翻版本、静默空转，看着像卡死。
+
+torch==2.11.0
+torchaudio==2.11.0
+
+funasr==1.4.29
+yt-dlp==2026.12.06
+
+# 系统依赖（不在 pip 里）：
+#   sudo apt install -y ffmpeg
+#   yt-dlp 合并音视频、本项目转 16k wav 都靠它
