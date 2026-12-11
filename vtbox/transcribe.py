@@ -37,11 +37,9 @@ _MODEL = None
 
 
 def clean_text(text: str) -> str:
-    """去掉 emoji 标签和开头孤立标点，再做 AI 专名纠错。"""
-    from .terms import apply_terms
+    """去掉 emoji 标签和开头孤立标点。"""
     text = EMOJI_RE.sub("", text)
     text = LEAD_JUNK_RE.sub("", text, count=1)
-    text = apply_terms(text)
     return text.strip()
 
 

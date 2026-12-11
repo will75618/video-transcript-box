@@ -17,7 +17,7 @@ PROVIDERS = {
     "zhipu": {
         "name": "智谱 GLM",
         "base_url": "https://open.bigmodel.cn/api/paas/v4",
-        "model": "glm-4-flash",
+        "model": "glm-4-flashx",
         "env_key": "ZHIPU_API_KEY",
     },
     "hunyuan": {
