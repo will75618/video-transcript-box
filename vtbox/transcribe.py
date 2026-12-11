@@ -27,8 +27,7 @@ USE_ITN = True
 MAX_SEGMENT_MS = 30000
 BATCH_SIZE_S = 60
 
-# SenseVoice 会输出情感/事件标签，rich_transcription_postprocess 把它们变成 emoji，
-# 逐字稿里不该留表情符号
+# SenseVoice 会输出情感/事件标签，rich_transcription_postprocess 把它们变成 emoji
 EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
 LEAD_JUNK_RE = re.compile(r"^[。，、,.;；:：!！?？\s]+")
 
@@ -63,20 +62,33 @@ def get_model(verbose: bool = True):
     return _MODEL
 
 
-def transcribe(wav: Path, language: str = LANGUAGE, verbose: bool = True) -> str:
+def transcribe(
+    wav: Path,
+    language: str = LANGUAGE,
+    verbose: bool = True,
+    with_timestamps: bool = False,
+):
+    """返回 dict（含 text），with_timestamps 时额外含 words/timestamp 字级字段。"""
     from funasr.utils.postprocess_utils import rich_transcription_postprocess
 
     model = get_model(verbose=verbose)
     if verbose:
         print("转录中...", flush=True)
     started = time.time()
-    result = model.generate(
-        input=str(wav),
-        language=language,
-        use_itn=USE_ITN,
-        batch_size_s=BATCH_SIZE_S,
-    )
-    text = rich_transcription_postprocess(result[0]["text"])
+    kwargs: dict = {
+        "input": str(wav),
+        "language": language,
+        "use_itn": USE_ITN,
+        "batch_size_s": BATCH_SIZE_S,
+    }
+    if with_timestamps:
+        kwargs["output_timestamp"] = True
+    result = model.generate(**kwargs)[0]
+    text = rich_transcription_postprocess(result["text"])
+    out: dict = {"text": text}
+    if with_timestamps:
+        out["words"] = result.get("words", [])
+        out["timestamp"] = result.get("timestamp", [])
     if verbose:
         print(f"转录完成 {time.time() - started:.1f}s，{len(text)} 字", flush=True)
-    return text
+    return out

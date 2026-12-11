@@ -3,7 +3,8 @@
 用法:
   ./run.sh "<分享文案或链接>"
   ./run.sh -f /path/to/audio.mp3
-  ./run.sh "<链接>" -t "自定义标题" --keep-temp
+  ./run.sh "<链接>" -t "自定义标题" --srt          # 附带生成 SRT
+  ./run.sh "<链接>" --ts                            # 逐字稿内嵌时间戳
 """
 
 from __future__ import annotations
@@ -18,11 +19,11 @@ from .audio import ensure_ffmpeg, probe, to_wav16k
 from .download import download_wav, fetch_meta
 from .extract import canonical, pick_url, resolve
 from .paths import runtime_dir
-from .render import build_markdown, write_markdown
+from .render import build_markdown, build_srt, write
+from .segments import aggregate, merge_short
 from .transcribe import clean_text, transcribe
 
 SAFE_NAME_RE = re.compile(r"[^\w\-]+", re.UNICODE)
-# B站单 P 视频 meta.id 会带 "_p1" 后缀，文件名里是多余的
 PART_SUFFIX_RE = re.compile(r"_p\d+$")
 
 
@@ -32,7 +33,6 @@ def _safe_name(text: str, fallback: str = "untitled") -> str:
 
 
 def _ensure_16k(src: Path, dst: Path) -> Path:
-    """已经是 16k 单声道就直接用，省一次无谓转码；否则调 ffmpeg。"""
     if src.resolve() == dst.resolve():
         return src
     info = probe(src)
@@ -52,6 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-t", "--title", help="标题，默认取视频标题或文件名")
     parser.add_argument("--cookies", help="cookies.txt 路径（抖音等风控站点用）")
     parser.add_argument("--lang", default="zh", help="识别语言，默认 zh，不要用 auto")
+    parser.add_argument("--srt", action="store_true", help="同时生成同名 SRT 字幕")
+    parser.add_argument(
+        "--ts", action="store_true", help="逐字稿内嵌时间戳（每段一行，加 [HH:MM:SS]）"
+    )
     parser.add_argument("--keep-temp", action="store_true", help="保留 temp 下的音频")
     parser.add_argument("--version", action="version", version=__version__)
     return parser
@@ -73,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     source_url = ""
     video_id = ""
     title = ""
-    to_clean: list[Path] = []  # 本项目生成、收尾可删的中间文件；绝不包含用户原始文件
+    to_clean: list[Path] = []
 
     if args.file:
         source = Path(args.file).expanduser().resolve()
@@ -99,10 +103,11 @@ def main(argv: list[str] | None = None) -> int:
 
         print("读取视频信息...", flush=True)
         meta = fetch_meta(final_url)
-        # 用 yt-dlp 的规范地址，避免把 buvid / share_session_id 这类跟踪参数写进 frontmatter
         source_url = canonical(str(meta.get("webpage_url") or final_url))
         raw_id = str(meta.get("id") or "")
-        video_id = _safe_name(PART_SUFFIX_RE.sub("", raw_id) or str(meta.get("title", "video")))
+        video_id = _safe_name(
+            PART_SUFFIX_RE.sub("", raw_id) or str(meta.get("title", "video"))
+        )
         title = args.title or meta.get("title") or video_id
         duration = meta.get("duration")
         if duration:
@@ -128,8 +133,22 @@ def main(argv: list[str] | None = None) -> int:
     if rate and rate != "16000":
         print("警告: 采样率不是 16000，识别质量会明显下降", file=sys.stderr)
 
-    body = clean_text(transcribe(wav, language=args.lang))
-    print("可用逐字稿 %d 字" % len(body), flush=True)
+    need_ts = args.srt or args.ts
+    result = transcribe(wav, language=args.lang, with_timestamps=need_ts)
+
+    if need_ts:
+        segments = aggregate(result.get("words", []), result.get("timestamp", []))
+        segments = merge_short(segments)
+        print("切出 %d 段" % len(segments), flush=True)
+        if not segments:
+            # 兜底：时间戳聚合失败就退回纯文本
+            segments = [__import__("vtbox.segments", fromlist=["Segment"]).Segment(
+                clean_text(result["text"]), 0, 0
+            )]
+    else:
+        from .segments import Segment
+
+        segments = [Segment(clean_text(result["text"]), 0, 0)]
 
     if source_url:
         meta.setdefault("source", source_url)
@@ -137,12 +156,17 @@ def main(argv: list[str] | None = None) -> int:
         meta["bvid"] = video_id
 
     out_path = Path(args.out) if args.out else output_dir / (video_id + ".md")
-    write_markdown(out_path, build_markdown(title, body, meta=meta))
+    write(out_path, build_markdown(title, segments, meta=meta, with_timestamps=args.ts))
+
+    if args.srt:
+        srt_path = out_path.with_suffix(".srt")
+        write(srt_path, build_srt(segments))
+        print("字幕: " + str(srt_path), flush=True)
 
     if not args.keep_temp:
         for path in to_clean:
             if path.parent.resolve() != temp_dir.resolve():
-                continue  # 兜底：只删 temp 里的东西
+                continue
             try:
                 path.unlink()
             except OSError:

@@ -13,6 +13,12 @@
 
 # 自定义标题、保留中间音频
 ./run.sh "<链接>" -t "自定义标题" --keep-temp
+
+# 同时生成 SRT 字幕（带时间码）
+./run.sh "<链接>" --srt
+
+# 逐字稿内嵌 [HH:MM:SS] 时间戳
+./run.sh "<链接>" --ts
 ```
 
 产物落在 `output/<id>.md`，带 frontmatter：
@@ -26,6 +32,7 @@ duration: 634.9s
 transcribed: 2026-12-11 22:20
 model: SenseVoiceSmall + fsmn-vad (FunASR, CPU)
 chars: 3137
+segments: 116
 ---
 ```
 
@@ -77,12 +84,21 @@ video-transcript-box/
 │   ├── download.py        # yt-dlp 封装（预留 cookies 通道）
 │   ├── audio.py           # ffmpeg：探测 / 转 16k 单声道
 │   ├── transcribe.py      # FunASR + VAD，五条参数在这里
-│   ├── render.py          # 输出 Markdown
+│   ├── segments.py        # 字级时间戳聚合为句级分段
+│   ├── render.py          # 输出 Markdown / SRT
 │   └── paths.py           # 路径管理，兼容 PyInstaller
 ├── output/                # 产物（git 忽略）
 ├── temp/                  # 音频中间件（git 忽略）
 └── requirements.txt
 ```
+
+## 分段与时间戳
+
+VAD 在识别时就把音频切成了段，`segments.py` 再按标点把字级时间戳聚合成句级段落。SenseVoice 开 `output_timestamp=True` 时返回的 `timestamp` 是字级（每字一条 30-60ms，长度与 `words` 相等），因此不依赖 `sentence_timestamp`（那个要配 punc_model，和 SenseVoice 自带标点冲突）。
+
+- 默认输出：Markdown，每句一行
+- `--ts`：每行加 `**[HH:MM:SS]**` 前缀
+- `--srt`：额外生成标准 SRT 字幕（`HH:MM:SS,mmm --> ...`），可直接导入剪辑软件
 
 ## 已知限制
 
