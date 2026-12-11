@@ -5,8 +5,10 @@
   1. 音频必须 16kHz 单声道      -> audio.py 强制转，这条不满足效果直接崩
   2. language 显式设 "zh"       -> 不用 auto，auto 猜错语种就全乱
   3. use_itn=True               -> 不开没有标点、数字不规范，读起来像"不准"
-  4. max_single_segment_time=30000 毫秒（即 30 秒）
-     -> SenseVoiceSmall 训练音频都短于 30 秒，整段喂会严重退化
+  4. max_single_segment_time=60000 毫秒（官方默认值）
+     -> VAD 靠静音切段，这个值只是「连续语音超过该时长仍无静音时强制切一刀」的上限，
+        不是每段固定多长。口播句间都有停顿，早在停顿处就切了，轮不到这个上限触发。
+        之前误设为 30 秒无依据，已改回官方默认。
   5. 背景音乐 / 多人抢话 / 强口音是物理限制，模型救不回来
 
 实测（同一段 10.5 分钟音频）：
@@ -24,7 +26,7 @@ MODEL_NAME = "SenseVoiceSmall + fsmn-vad (FunASR, CPU)"
 
 LANGUAGE = "zh"
 USE_ITN = True
-MAX_SEGMENT_MS = 30000
+MAX_SEGMENT_MS = 60000
 BATCH_SIZE_S = 60
 
 # SenseVoice 会输出情感/事件标签，rich_transcription_postprocess 把它们变成 emoji

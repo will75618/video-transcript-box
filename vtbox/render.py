@@ -1,11 +1,14 @@
-"""输出格式：Markdown 逐字稿（可选带时间戳），以及可选 SRT。
+"""输出格式：Markdown 逐字稿 / SRT / JSON 中间产物。
 
-时间戳是「先分段、再决定输出形态」的产物，与 Markdown / SRT 无关。
+时间戳是「先分段、再决定输出形态」的产物，与具体格式无关。
+JSON 是喂给下一步大模型的中间产物（句数组 + 每句时间戳），
+Markdown 知识卡片是最终给人看的产物。
 """
 
 from __future__ import annotations
 
 import datetime
+import json
 from pathlib import Path
 
 from .segments import Segment
@@ -66,6 +69,35 @@ def _srt_time(ms: int) -> str:
     m, rem = divmod(rem, 60000)
     s, milli = divmod(rem, 1000)
     return f"{h:02d}:{m:02d}:{s:02d},{milli:03d}"
+
+
+def build_json(
+    title: str,
+    segments: list[Segment],
+    meta: dict | None = None,
+) -> str:
+    """中间产物：句数组 + 每句起止时间（毫秒与 HH:MM:SS 双格式），供大模型消费。
+
+    这是给机器读的，不做语义分段——分段留给大模型按内容自行决定。
+    """
+    meta = meta or {}
+    payload = {
+        "title": title,
+        "source": meta.get("source", ""),
+        "bvid": meta.get("bvid", ""),
+        "duration": meta.get("duration", ""),
+        "segments": [
+            {
+                "text": seg.text,
+                "start_ms": seg.start_ms,
+                "end_ms": seg.end_ms,
+                "start": _fmt_ts(seg.start_ms),
+                "end": _fmt_ts(seg.end_ms),
+            }
+            for seg in segments
+        ],
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
 def write(path: Path, content: str) -> Path:

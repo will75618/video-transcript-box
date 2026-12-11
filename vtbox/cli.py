@@ -5,6 +5,7 @@
   ./run.sh -f /path/to/audio.mp3
   ./run.sh "<链接>" -t "自定义标题" --srt          # 附带生成 SRT
   ./run.sh "<链接>" --ts                            # 逐字稿内嵌时间戳
+  ./run.sh "<链接>" --json                          # 生成喂大模型的 JSON 中间产物
 """
 
 from __future__ import annotations
@@ -19,8 +20,8 @@ from .audio import ensure_ffmpeg, probe, to_wav16k
 from .download import download_wav, fetch_meta
 from .extract import canonical, pick_url, resolve
 from .paths import runtime_dir
-from .render import build_markdown, build_srt, write
-from .segments import aggregate, merge_short
+from .render import build_json, build_markdown, build_srt, write
+from .segments import Segment, aggregate, merge_short
 from .transcribe import clean_text, transcribe
 
 SAFE_NAME_RE = re.compile(r"[^\w\-]+", re.UNICODE)
@@ -55,6 +56,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--srt", action="store_true", help="同时生成同名 SRT 字幕")
     parser.add_argument(
         "--ts", action="store_true", help="逐字稿内嵌时间戳（每段一行，加 [HH:MM:SS]）"
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="生成喂大模型的 JSON 中间产物（句数组+时间戳）"
     )
     parser.add_argument("--keep-temp", action="store_true", help="保留 temp 下的音频")
     parser.add_argument("--version", action="version", version=__version__)
@@ -133,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     if rate and rate != "16000":
         print("警告: 采样率不是 16000，识别质量会明显下降", file=sys.stderr)
 
-    need_ts = args.srt or args.ts
+    need_ts = args.srt or args.ts or args.json
     result = transcribe(wav, language=args.lang, with_timestamps=need_ts)
 
     if need_ts:
@@ -142,12 +146,8 @@ def main(argv: list[str] | None = None) -> int:
         print("切出 %d 段" % len(segments), flush=True)
         if not segments:
             # 兜底：时间戳聚合失败就退回纯文本
-            segments = [__import__("vtbox.segments", fromlist=["Segment"]).Segment(
-                clean_text(result["text"]), 0, 0
-            )]
+            segments = [Segment(clean_text(result["text"]), 0, 0)]
     else:
-        from .segments import Segment
-
         segments = [Segment(clean_text(result["text"]), 0, 0)]
 
     if source_url:
@@ -162,6 +162,11 @@ def main(argv: list[str] | None = None) -> int:
         srt_path = out_path.with_suffix(".srt")
         write(srt_path, build_srt(segments))
         print("字幕: " + str(srt_path), flush=True)
+
+    if args.json:
+        json_path = out_path.with_suffix(".json")
+        write(json_path, build_json(title, segments, meta=meta))
+        print("中间产物: " + str(json_path), flush=True)
 
     if not args.keep_temp:
         for path in to_clean:
